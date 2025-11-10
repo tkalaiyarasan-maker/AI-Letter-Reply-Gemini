@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Letter Reply Generator</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; padding: 20px; }
+        .container { max-width: 900px; margin: 0 auto; background: white; border-radius: 16px; padding: 40px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
+        h1 { color: #2d3748; margin-bottom: 10px; font-size: 32px; }
+        .subtitle { color: #718096; margin-bottom: 30px; }
+        .api-section { background: #f7fafc; padding: 20px; border-radius: 8px; margin-bottom: 30px; }
+        input[type="password"], textarea { width: 100%; padding: 12px; border: 2px solid #e2e8f0; border-radius: 8px; font-size: 14px; margin: 8px 0; }
+        textarea { resize: vertical; font-family: inherit; }
+        .btn { padding: 12px 24px; border: none; border-radius: 8px; font-size: 16px; cursor: pointer; transition: all 0.3s; }
+        .btn-primary { background: #667eea; color: white; }
+        .btn-primary:hover { background: #5a67d8; }
+        .btn-secondary { background: #e2e8f0; color: #2d3748; }
+        .form-group { margin-bottom: 20px; }
+        label { display: block; font-weight: 600; color: #2d3748; margin-bottom: 8px; }
+        .output { background: #f7fafc; padding: 20px; border-radius: 8px; white-space: pre-wrap; margin: 20px 0; line-height: 1.6; }
+        .hidden { display: none; }
+        .loading { display: inline-block; width: 20px; height: 20px; border: 3px solid #f3f3f3; border-top: 3px solid #667eea; border-radius: 50%; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .error { background: #fed7d7; color: #9b2c2c; padding: 12px; border-radius: 8px; margin: 10px 0; }
+        .api-link { color: #667eea; text-decoration: none; margin-left: 10px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🤖 AI Letter Reply Generator</h1>
+        <p class="subtitle">Draft professional replies powered by Google Gemini AI</p>
+        
+        <div class="api-section" id="apiSection">
+            <label>Google Gemini API Key:</label>
+            <input type="password" id="apiKey" placeholder="Enter your Gemini API key">
+            <button class="btn btn-primary" onclick="saveApiKey()">Save Key</button>
+            <a href="https://aistudio.google.com/app/apikey" target="_blank" class="api-link">Get API Key →</a>
+            <p style="margin-top:10px; color:#718096; font-size:13px;">Your API key is stored locally in your browser</p>
+        </div>
+
+        <div id="mainContent" class="hidden">
+            <div class="form-group">
+                <label>Incoming Letter *</label>
+                <textarea id="incomingLetter" rows="6" placeholder="Paste the letter you received here..."></textarea>
+            </div>
+
+            <div class="form-group">
+                <label>Key Points for Reply *</label>
+                <textarea id="keyPoints" rows="4" placeholder="List the main points you want to address..."></textarea>
+            </div>
+
+            <div class="form-group">
+                <label>Contract Clauses (Optional)</label>
+                <textarea id="contractClauses" rows="3" placeholder="Enter relevant contract clauses if any..."></textarea>
+            </div>
+
+            <button class="btn btn-primary" onclick="generateReply()">
+                <span id="genText">Generate Reply</span>
+                <span id="genLoader" class="loading hidden"></span>
+            </button>
+            <button class="btn btn-secondary" onclick="clearForm()">Clear All</button>
+
+            <div id="output" class="hidden">
+                <h3>Generated Reply:</h3>
+                <div class="output" id="replyText"></div>
+                <button class="btn btn-primary" onclick="copyToClipboard()">Copy to Clipboard</button>
+            </div>
+
+            <div id="error" class="error hidden"></div>
+        </div>
+    </div>
+
+    <script>
+        let API_KEY = localStorage.getItem('gemini_api_key');
+        
+        window.onload = function() {
+            if (API_KEY) {
+                document.getElementById('apiSection').classList.add('hidden');
+                document.getElementById('mainContent').classList.remove('hidden');
+            }
+        };
+
+        function saveApiKey() {
+            const key = document.getElementById('apiKey').value.trim();
+            if (!key) return alert('Please enter an API key');
+            localStorage.setItem('gemini_api_key', key);
+            API_KEY = key;
+            document.getElementById('apiSection').classList.add('hidden');
+            document.getElementById('mainContent').classList.remove('hidden');
+        }
+
+        async function generateReply() {
+            const letter = document.getElementById('incomingLetter').value.trim();
+            const points = document.getElementById('keyPoints').value.trim();
+            const clauses = document.getElementById('contractClauses').value.trim();
+
+            if (!letter || !points) return showError('Please fill in the letter and key points');
+
+            document.getElementById('genText').classList.add('hidden');
+            document.getElementById('genLoader').classList.remove('hidden');
+            document.getElementById('error').classList.add('hidden');
+
+            const prompt = `You are an expert assistant for drafting official correspondence.
+
+Your response MUST STRICTLY follow a standard professional letter format with these sections in order:
+- Header: The letter MUST start with a "Ref. No:" on the far left
+- Recipient's details (extract from the incoming letter)
+- Subject line (start with "Sub: " followed by the original subject)
+- "Reg." line if present in the original letter
+- Reference section ("Ref:"): This is critical. You must first identify and reference the incoming letter by its information.
+- Salutation (e.g., "Dear Sir,")
+- Body of the letter:
+  - Acknowledge receipt of their letter, referencing it by its reference number if available
+  - Address the issues using the "Points to Consider for Reply"
+  - Support arguments with the "Relevant Contract Clauses" when applicable
+  - Maintain a formal, polite, and assertive tone throughout
+- Closing paragraph (e.g., "Thanking you and assuring you of our best services.")
+- Sign-off ("Yours faithfully,")
+
+CRITICAL: DO NOT include any sender's address block, sign-off signature block, or dates in your response.
+
+Analyze the user-provided data below and generate the complete professional letter:
+
+**Incoming Letter:**
+${letter}
+
+**Points to Consider for Reply:**
+${points}
+
+${clauses ? `**Relevant Contract Clauses:**\n${clauses}` : ''}`;
+
+            try {
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-pro:generateContent?key=${API_KEY}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: prompt }] }]
+                    })
+                });
+
+                const data = await response.json();
+                
+                if (data.error) throw new Error(data.error.message);
+                
+                const reply = data.candidates[0].content.parts[0].text;
+                document.getElementById('replyText').textContent = reply;
+                document.getElementById('output').classList.remove('hidden');
+                
+            } catch (error) {
+                showError('Error: ' + error.message);
+            } finally {
+                document.getElementById('genText').classList.remove('hidden');
+                document.getElementById('genLoader').classList.add('hidden');
+            }
+        }
+
+        function copyToClipboard() {
+            const text = document.getElementById('replyText').textContent;
+            navigator.clipboard.writeText(text).then(() => alert('Copied to clipboard!'));
+        }
+
+        function clearForm() {
+            document.getElementById('incomingLetter').value = '';
+            document.getElementById('keyPoints').value = '';
+            document.getElementById('contractClauses').value = '';
+            document.getElementById('output').classList.add('hidden');
+        }
+
+        function showError(msg) {
+            const errorDiv = document.getElementById('error');
+            errorDiv.textContent = msg;
+            errorDiv.classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
